@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>GoZon</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,Roboto,Arial,sans-serif;margin:0;background:#0b0f14;color:#e6edf3}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px}
+    .top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+    .card{background:#111823;border:1px solid #1f2a37;border-radius:14px;padding:16px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+    h1{font-size:22px;margin:0}
+    h2{font-size:16px;margin:0 0 12px 0;color:#bcd}
+    label{font-size:12px;color:#9ab;margin-bottom:6px;display:block}
+    input,button,select{font:inherit;border-radius:10px;border:1px solid #2b3a4b;background:#0b1220;color:#e6edf3;padding:10px}
+    button{cursor:pointer;background:#1b4dd6;border-color:#1b4dd6}
+    button.secondary{background:#0b1220;border-color:#2b3a4b}
+    button.danger{background:#b42318;border-color:#b42318}
+    .row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
+    .row > div{flex:1;min-width:180px}
+    .actions{display:flex;gap:10px;flex-wrap:wrap}
+    table{width:100%;border-collapse:collapse}
+    th,td{padding:10px;border-bottom:1px solid #1f2a37;text-align:left;font-size:13px}
+    th{color:#9ab;font-weight:600}
+    .pill{display:inline-block;padding:4px 10px;border-radius:999px;font-size:12px;border:1px solid #2b3a4b}
+    .pill.new{background:#0b1220}
+    .pill.fin{background:#072e1e;border-color:#0b6b3a}
+    .pill.can{background:#2a0a0a;border-color:#b42318}
+    .muted{color:#9ab;font-size:12px}
+    .log{white-space:pre-wrap;background:#0b1220;border:1px solid #1f2a37;border-radius:12px;padding:12px;font-size:12px;max-height:240px;overflow:auto}
+    @media (max-width: 900px){.grid{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <h1>GoZon</h1>
+      <div class="row" style="max-width:520px">
+        <div>
+          <label>User ID</label>
+          <input id="userId" placeholder="например: 42" value="42"/>
+        </div>
+        <div class="actions">
+          <button class="secondary" id="refreshAll">Обновить</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <h2>Payments</h2>
+        <div class="row">
+          <div class="actions">
+            <button id="createAccount">Создать счёт</button>
+            <button class="secondary" id="getBalance">Баланс</button>
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <div>
+            <label>Пополнение (amount)</label>
+            <input id="topupAmount" type="number" min="1" value="1000"/>
+          </div>
+          <div class="actions">
+            <button id="topup">Пополнить</button>
+          </div>
+        </div>
+        <div style="margin-top:12px" class="muted">Баланс: <span id="balance">—</span></div>
+      </div>
+
+      <div class="card">
+        <h2>Orders</h2>
+        <div class="row">
+          <div>
+            <label>Сумма заказа (amount)</label>
+            <input id="orderAmount" type="number" min="1" value="500"/>
+          </div>
+          <div>
+            <label>Описание</label>
+            <input id="orderDesc" value="Покупка"/>
+          </div>
+          <div class="actions">
+            <button id="createOrder">Создать заказ</button>
+            <button class="secondary" id="listOrders">Список</button>
+          </div>
+        </div>
+        <div style="margin-top:12px">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Amount</th>
+                <th>Status</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="ordersBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <h2>Логи</h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+<script>
+const GATEWAY = "http://localhost:8080";
+const $ = (id) => document.getElementById(id);
+const logEl = $("log");
+
+function userId() { return $("userId").value.trim(); }
+
+function logLine(x) {
+  const ts = new Date().toISOString();
+  logEl.textContent = `[${ts}] ${x}\n` + logEl.textContent;
+}
+
+async function api(path, options = {}) {
+  const headers = Object.assign({}, options.headers || {}, {"X-User-Id": userId()});
+  const res = await fetch(GATEWAY + path, Object.assign({}, options, {headers}));
+  const text = await res.text();
+  let json = null;
+  try { json = text ? JSON.parse(text) : null; } catch {}
+  if (!res.ok) {
+    const msg = json ? JSON.stringify(json) : text;
+    throw new Error(`${res.status} ${msg}`);
+  }
+  return json;
+}
+
+function pill(status) {
+  const s = status || "";
+  if (s === "NEW") return `<span class="pill new">NEW</span>`;
+  if (s === "FINISHED") return `<span class="pill fin">FINISHED</span>`;
+  if (s === "CANCELLED") return `<span class="pill can">CANCELLED</span>`;
+  return `<span class="pill">${s}</span>`;
+}
+
+async function refreshBalance() {
+  try {
+    const b = await api("/api/payments/payments/accounts/balance", {method: "GET"});
+    $("balance").textContent = String(b.balance);
+  } catch (e) {
+    $("balance").textContent = "—";
+  }
+}
+
+async function refreshOrders() {
+  const tbody = $("ordersBody");
+  tbody.innerHTML = "";
+  try {
+    const list = await api("/api/orders/orders", {method: "GET"});
+    for (const o of list) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `
+        <td style="max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${o.id}</td>
+        <td>${o.amount}</td>
+        <td>${pill(o.status)}</td>
+        <td><button class="secondary" data-id="${o.id}">Статус</button></td>
+      `;
+      tbody.appendChild(tr);
+    }
+    tbody.querySelectorAll("button[data-id]").forEach(btn => {
+      btn.addEventListener("click", async () => {
+        const id = btn.getAttribute("data-id");
+        try {
+          const o = await api(`/api/orders/orders/${id}`, {method:"GET"});
+          logLine(`ORDER ${id} STATUS ${o.status}`);
+        } catch (e) {
+          logLine(`ERROR ${e.message}`);
+        }
+      });
+    });
+  } catch (e) {
+    logLine(`ERROR ${e.message}`);
+  }
+}
+
+$("createAccount").addEventListener("click", async () => {
+  try {
+    const r = await api("/api/payments/payments/accounts", {method:"POST"});
+    logLine(`ACCOUNT ${r.userId} CREATED BALANCE ${r.balance}`);
+    await refreshBalance();
+  } catch (e) {
+    logLine(`ERROR ${e.message}`);
+  }
+});
+
+$("getBalance").addEventListener("click", async () => {
+  try {
+    await refreshBalance();
+    logLine(`BALANCE ${$("balance").textContent}`);
+  } catch (e) {
+    logLine(`ERROR ${e.message}`);
+  }
+});
+
+$("topup").addEventListener("click", async () => {
+  try {
+    const amount = Number($("topupAmount").value);
+    const r = await api("/api/payments/payments/accounts/topup", {
+      method:"POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({amount})
+    });
+    logLine(`TOPUP ${amount} BALANCE ${r.balance}`);
+    await refreshBalance();
+  } catch (e) {
+    logLine(`ERROR ${e.message}`);
+  }
+});
+
+$("createOrder").addEventListener("click", async () => {
+  try {
+    const amount = Number($("orderAmount").value);
+    const description = $("orderDesc").value;
+    const r = await api("/api/orders/orders", {
+      method:"POST",
+      headers: {"Content-Type":"application/json"},
+      body: JSON.stringify({amount, description})
+    });
+    logLine(`ORDER ${r.id} CREATED STATUS ${r.status}`);
+    await refreshOrders();
+  } catch (e) {
+    logLine(`ERROR ${e.message}`);
+  }
+});
+
+$("listOrders").addEventListener("click", async () => {
+  await refreshOrders();
+});
+
+$("refreshAll").addEventListener("click", async () => {
+  await refreshBalance();
+  await refreshOrders();
+});
+
+refreshBalance();
+refreshOrders();
+</script>
+</body>
+</html>

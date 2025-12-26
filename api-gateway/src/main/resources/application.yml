@@ -1,0 +1,40 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      globalcors:
+        corsConfigurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:8085"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - DELETE
+              - OPTIONS
+            allowedHeaders:
+              - "*"
+            allowCredentials: true
+      routes:
+        - id: orders
+          uri: http://orders-service:8081
+          predicates:
+            - Path=/api/orders/**
+          filters:
+            - StripPrefix=2
+        - id: payments
+          uri: http://payments-service:8082
+          predicates:
+            - Path=/api/payments/**
+          filters:
+            - StripPrefix=2
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
